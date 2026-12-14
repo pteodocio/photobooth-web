@@ -521,7 +521,24 @@ const ORIGINAL_FRAMES: FrameTemplate[] = [
   },
 ]
 
+export const BADOC_WARD_CHRISTMAS_FRAME: FrameTemplate = {
+  id: 'badoc_ward_christmas_party',
+  name: 'Badoc Ward Christmas Party',
+  category: 'Christmas',
+  backgroundColor: '#8B0000',
+  captionColor: '#FEF3C7',
+  gradientColors: ['#991B1B', '#6B0F1A'],
+  themeStyle: 'xmas_classic',
+  koreanTitle: '바독 와드 크리스마스 파티',
+  englishTitle: 'BADOC WARD CHRISTMAS PARTY',
+  slotBorderColor: '#D4AF37',
+  slotBorderWidth: 4,
+  slotCornerRadius: 10,
+  footerText: 'Badoc Ward Christmas Party',
+}
+
 export const BUNDLED_FRAMES: FrameTemplate[] = [
+  BADOC_WARD_CHRISTMAS_FRAME,
   ...ORIGINAL_FRAMES,
   ...CHRISTMAS_FRAMES,
 ]

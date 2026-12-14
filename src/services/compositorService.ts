@@ -117,9 +117,10 @@ export async function renderStrip(job: CompositeJob): Promise<string> {
   ctx.fillStyle = job.frame.captionColor
   ctx.textAlign = 'center'
 
-  if (job.studioWatermark) {
-    ctx.font = '600 24px "Segoe UI", sans-serif'
-    ctx.fillText(job.studioWatermark, canvasWidth / 2, 3240)
+  const footerLabel = job.frame.footerText || job.studioWatermark
+  if (footerLabel) {
+    ctx.font = job.frame.footerText ? 'bold 34px "Segoe UI", sans-serif' : '600 24px "Segoe UI", sans-serif'
+    ctx.fillText(footerLabel, canvasWidth / 2, 3240)
   }
 
   if (job.dateString) {
@@ -1622,7 +1623,7 @@ export function renderFrameToCanvas(
   ctx.fillStyle = frame.captionColor
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText('KOREAN 4-CUT STUDIO · 2026.12.25', baseWidth / 2, 3500)
+  ctx.fillText(`${frame.footerText || 'KOREAN 4-CUT STUDIO'} · 2026.12.25`, baseWidth / 2, 3500)
   ctx.restore()
 
   ctx.restore()

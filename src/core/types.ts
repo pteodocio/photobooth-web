@@ -13,6 +13,7 @@ export interface FrameTemplate {
   slotBorderColor: string
   slotBorderWidth: number
   slotCornerRadius: number
+  footerText?: string
 }
 
 export interface LayoutTypeConfig {

@@ -63,7 +63,10 @@ export function generatePasscode(): string {
   return Math.floor(1000 + Math.random() * 9000).toString()
 }
 
-const defaultFrame = BUNDLED_FRAMES.find(f => f.id === 'pastel_dream') || BUNDLED_FRAMES[0]
+const defaultFrame =
+  BUNDLED_FRAMES.find(f => f.id === 'badoc_ward_christmas_party') ||
+  BUNDLED_FRAMES.find(f => f.id === 'pastel_dream') ||
+  BUNDLED_FRAMES[0]
 
 export const useBoothStore = create<BoothState>((set, get) => ({
   status: 'idle',

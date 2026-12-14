@@ -498,7 +498,7 @@ export class VideoRecorderService {
 
         ctx.font = '13px "Segoe UI", sans-serif'
         ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
-        ctx.fillText(`KOREAN 4-CUT STUDIO · ${todayStr}`, canvas.width / 2, footerY + 28)
+        ctx.fillText(`${frame.footerText || 'KOREAN 4-CUT STUDIO'} · ${todayStr}`, canvas.width / 2, footerY + 28)
 
         if (passcode) {
           ctx.font = 'bold 12px "Segoe UI", sans-serif'
