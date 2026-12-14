@@ -66,10 +66,8 @@ export const ContactSheet: React.FC = () => {
         passcode,
       })
 
-      setCompositeDataUrl(compositeUrl)
-
-      // Background cloud upload
-      SyncService.uploadSession(
+      // Upload to cloud before showing ExportView so QR code & 4-digit code work immediately
+      await SyncService.uploadSession(
         sessionId,
         compositeUrl,
         selectedFrame.name,
@@ -80,6 +78,8 @@ export const ContactSheet: React.FC = () => {
         videoBlob,
         passcode
       ).catch(() => {})
+
+      setCompositeDataUrl(compositeUrl)
     } catch (err) {
       console.error('Failed to render strip:', err)
     } finally {

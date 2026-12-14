@@ -64,4 +64,18 @@ describe('QrScannerService Tests', () => {
     expect(result?.type).toBe('video')
     expect(result?.value).toBe('mockScannedVideo')
   })
+
+  it('does not throw in scanImageFile when BarcodeDetector is unavailable (jsQR fallback)', async () => {
+    vi.stubGlobal('BarcodeDetector', undefined)
+    ;(QrScannerService as any).isSupportedChecked = false
+    ;(QrScannerService as any).detector = null
+    vi.spyOn(QrScannerService as any, 'loadImageElement').mockResolvedValue({
+      naturalWidth: 100,
+      naturalHeight: 100,
+    })
+
+    const file = new File(['mock'], 'strip.png', { type: 'image/png' })
+    const result = await QrScannerService.scanImageFile(file)
+    expect(result).toBeNull()
+  })
 })

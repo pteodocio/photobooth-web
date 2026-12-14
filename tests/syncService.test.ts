@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { SyncService } from '../src/services/syncService'
+import { SyncService, supabase } from '../src/services/syncService'
 
 describe('SyncService Tests', () => {
   beforeEach(() => {
@@ -20,6 +20,10 @@ describe('SyncService Tests', () => {
   })
 
   it('fetches session strip via mock fallback when offline', async () => {
+    vi.spyOn(supabase, 'from').mockImplementation(() => {
+      throw new Error('Network offline')
+    })
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network offline'))
     const data = await SyncService.fetchSession('session_test_999')
     expect(data).toBeDefined()
     expect(data?.sessionId).toBe('session_test_999')
@@ -97,5 +101,32 @@ describe('SyncService Tests', () => {
     expect(result?.frameName).toBe('Santa Workshop')
     expect(result?.token).toBeDefined()
     expect(result?.token).not.toContain('session_')
+  })
+
+  it('strips ephemeral blob: URLs and handles localStorage QuotaExceededError gracefully', () => {
+    localStorage.clear()
+    SyncService.saveRecentSession({
+      sessionId: 'session_blob_strip',
+      compositeUrl: 'https://example.com/strip.png',
+      videoUrl: 'blob:http://localhost/ephemeral-123',
+      frameName: 'Blob Strip',
+      passcode: '1122',
+    })
+    const recents = SyncService.getRecentSessions()
+    expect(recents).toHaveLength(1)
+    expect(recents[0].videoUrl).toBeUndefined()
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+    })
+    expect(() =>
+      SyncService.saveRecentSession({
+        sessionId: 'session_quota_test',
+        compositeUrl: 'data:image/png;base64,' + 'A'.repeat(200_000),
+        frameName: 'Big Strip',
+        passcode: '3344',
+      })
+    ).not.toThrow()
+    setItemSpy.mockRestore()
   })
 })

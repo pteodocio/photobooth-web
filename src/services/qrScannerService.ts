@@ -1,4 +1,5 @@
-// Lightweight in-browser QR code scanner using native Web BarcodeDetector API
+// In-browser QR code scanner using native Web BarcodeDetector API with universal jsQR fallback (Safari/iOS/Firefox)
+import jsQR from 'jsqr'
 
 export interface ScanResult {
   raw: string
@@ -56,24 +57,46 @@ export class QrScannerService {
     }
   }
 
+  private static decodeWithJsQr(
+    source: CanvasImageSource,
+    srcWidth: number,
+    srcHeight: number
+  ): ScanResult | null {
+    if (typeof document === 'undefined' || !srcWidth || !srcHeight) return null
+    const maxDim = 1024
+    const scale = Math.min(1, maxDim / Math.max(srcWidth, srcHeight))
+    const width = Math.max(1, Math.round(srcWidth * scale))
+    const height = Math.max(1, Math.round(srcHeight * scale))
+
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+
+    ctx.drawImage(source, 0, 0, width, height)
+    const imageData = ctx.getImageData(0, 0, width, height)
+    const code = jsQR(imageData.data, width, height, { inversionAttempts: 'attemptBoth' })
+    return code?.data ? this.parseScannedText(code.data) : null
+  }
+
   // Scan live video frame from camera
   static async scanVideoFrame(video: HTMLVideoElement): Promise<ScanResult | null> {
     if (!video || video.readyState < 2) return null
 
     const detector = await this.getDetector()
-    if (!detector) return null
-
-    try {
-      const barcodes = await detector.detect(video)
-      if (barcodes && barcodes.length > 0) {
-        const raw = barcodes[0].rawValue
-        return this.parseScannedText(raw)
+    if (detector) {
+      try {
+        const barcodes = await detector.detect(video)
+        if (barcodes && barcodes.length > 0) {
+          return this.parseScannedText(barcodes[0].rawValue)
+        }
+      } catch {
+        // Fall through to jsQR
       }
-    } catch {
-      // Frame detect skipped/failed
     }
 
-    return null
+    return this.decodeWithJsQr(video, video.videoWidth, video.videoHeight)
   }
 
   // Scan image file uploaded by user (e.g. photo of the printed strip)
@@ -81,36 +104,24 @@ export class QrScannerService {
     if (!file) return null
 
     const detector = await this.getDetector()
-    if (!detector) {
-      throw new Error('BarcodeDetector is not supported in this browser environment')
-    }
 
     try {
-      let imageBitmap: ImageBitmap | null = null
-      if (typeof createImageBitmap === 'function') {
-        imageBitmap = await createImageBitmap(file)
-      } else {
-        // Fallback for environments lacking createImageBitmap
-        const img = await this.loadImageElement(file)
-        const canvas = document.createElement('canvas')
-        canvas.width = img.naturalWidth || img.width
-        canvas.height = img.naturalHeight || img.height
-        const ctx = canvas.getContext('2d')
-        ctx?.drawImage(img, 0, 0)
-        const barcodes = await detector.detect(canvas)
-        if (barcodes && barcodes.length > 0) {
-          return this.parseScannedText(barcodes[0].rawValue)
+      const img = await this.loadImageElement(file)
+      const width = img.naturalWidth || img.width
+      const height = img.naturalHeight || img.height
+
+      if (detector) {
+        try {
+          const barcodes = await detector.detect(img)
+          if (barcodes && barcodes.length > 0) {
+            return this.parseScannedText(barcodes[0].rawValue)
+          }
+        } catch {
+          // Fall through to jsQR
         }
-        return null
       }
 
-      if (imageBitmap) {
-        const barcodes = await detector.detect(imageBitmap)
-        imageBitmap.close()
-        if (barcodes && barcodes.length > 0) {
-          return this.parseScannedText(barcodes[0].rawValue)
-        }
-      }
+      return this.decodeWithJsQr(img, width, height)
     } catch (err) {
       console.warn('Failed to detect QR from image file:', err)
     }

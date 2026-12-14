@@ -88,9 +88,9 @@ export class SyncService {
   } | null> {
     const sessionId = this.decodeVideoToken(token)
 
-    // 1. Check local session cache first
+    // 1. Check in-memory session cache first (always valid in current tab)
     const cached = localSessionCache.get(sessionId) || localSessionCache.get(token)
-    if (cached && (cached.videoUrl || cached.compositeUrl)) {
+    if (cached && cached.compositeUrl && cached.videoUrl && !cached.videoUrl.startsWith('blob:')) {
       return {
         videoUrl: cached.videoUrl,
         compositeUrl: cached.compositeUrl,
@@ -99,10 +99,15 @@ export class SyncService {
       }
     }
 
-    // 2. Check localStorage recent sessions
+    // 2. Check localStorage recent sessions if both cloud URLs are already persisted
     const recents = this.getRecentSessions()
     const matchRecent = recents.find(r => r.token === token || r.token === this.encodeVideoToken(sessionId))
-    if (matchRecent && (matchRecent.videoUrl || matchRecent.compositeUrl)) {
+    if (
+      matchRecent &&
+      matchRecent.compositeUrl &&
+      matchRecent.videoUrl &&
+      !matchRecent.videoUrl.startsWith('blob:')
+    ) {
       return {
         videoUrl: matchRecent.videoUrl,
         compositeUrl: matchRecent.compositeUrl,
@@ -111,7 +116,7 @@ export class SyncService {
       }
     }
 
-    // 3. Query Supabase
+    // 3. Query Supabase (authoritative source across devices & reloads)
     try {
       let { data, error } = await supabase
         .from('booth_sessions')
@@ -130,15 +135,46 @@ export class SyncService {
       }
 
       if (!error && data && (data.video_url || data.composite_url)) {
-        return {
+        const result = {
           videoUrl: data.video_url || undefined,
           compositeUrl: data.composite_url || undefined,
           title: data.frame_name || 'Photobooth Strip',
           passcode: data.passcode || undefined,
         }
+        // Populate in-memory cache for fast subsequent reads
+        if (result.compositeUrl) {
+          localSessionCache.set(sessionId, {
+            sessionId,
+            compositeUrl: result.compositeUrl,
+            videoUrl: result.videoUrl,
+            frameName: result.title,
+            koreanTitle: '',
+            timestamp: Date.now(),
+            passcode: result.passcode,
+          })
+        }
+        return result
       }
     } catch (err) {
       console.warn('Failed to fetch video/strip:', err)
+    }
+
+    // 4. Fallback to partial local cache / localStorage if offline or cloud upload pending
+    if (cached && (cached.videoUrl || cached.compositeUrl)) {
+      return {
+        videoUrl: cached.videoUrl,
+        compositeUrl: cached.compositeUrl,
+        title: cached.frameName || 'Photobooth Strip',
+        passcode: cached.passcode,
+      }
+    }
+    if (matchRecent && (matchRecent.videoUrl || matchRecent.compositeUrl)) {
+      return {
+        videoUrl: matchRecent.videoUrl,
+        compositeUrl: matchRecent.compositeUrl,
+        title: matchRecent.frameName || 'Photobooth Strip',
+        passcode: matchRecent.passcode,
+      }
     }
 
     return null
@@ -155,13 +191,13 @@ export class SyncService {
     stampText: string,
     videoBlob?: Blob | null,
     passcode?: string
-  ): Promise<{ compositeUrl: string | null; videoUrl: string | null }> {
+  ): Promise<{ compositeUrl: string | null; videoUrl: string | null; synced?: boolean }> {
     let compositePublicUrl: string | null = null
     let videoPublicUrl: string | null = null
 
     const localVideoUrl = videoBlob ? URL.createObjectURL(videoBlob) : undefined
 
-    // Store in local cache first for instant retrieval
+    // Store in local cache first for instant retrieval in this tab
     localSessionCache.set(sessionId, {
       sessionId,
       compositeUrl: compositeDataUrl,
@@ -172,7 +208,7 @@ export class SyncService {
       passcode,
     })
 
-    // Save to device recent sessions history immediately
+    // Save to device recent sessions history immediately (stripping blob:/oversized data)
     this.saveRecentSession({
       sessionId,
       compositeUrl: compositeDataUrl,
@@ -182,29 +218,31 @@ export class SyncService {
     })
 
     try {
-      // 1. Upload photo strip to Supabase Storage Bucket
-      const res = await fetch(compositeDataUrl)
-      const blob = await res.blob()
-      const stripFilePath = `strips/${sessionId}.png`
+      // 1 & 2. Upload photo strip and BTS video in parallel
+      const stripUploadTask = (async () => {
+        const res = await fetch(compositeDataUrl)
+        const blob = await res.blob()
+        const stripFilePath = `strips/${sessionId}.png`
 
-      const { error: uploadError } = await supabase.storage
-        .from('photobooth-strips')
-        .upload(stripFilePath, blob, {
-          contentType: 'image/png',
-          upsert: true,
-        })
-
-      if (!uploadError) {
-        const { data: publicUrlData } = supabase.storage
+        const { error: uploadError } = await supabase.storage
           .from('photobooth-strips')
-          .getPublicUrl(stripFilePath)
-        compositePublicUrl = publicUrlData.publicUrl
-      } else {
-        console.warn('Supabase strip upload warning:', uploadError)
-      }
+          .upload(stripFilePath, blob, {
+            contentType: 'image/png',
+            upsert: true,
+          })
 
-      // 2. Upload video if recorded
-      if (videoBlob && videoBlob.size > 0) {
+        if (!uploadError) {
+          const { data: publicUrlData } = supabase.storage
+            .from('photobooth-strips')
+            .getPublicUrl(stripFilePath)
+          return publicUrlData.publicUrl
+        }
+        console.warn('Supabase strip upload warning:', uploadError)
+        return null
+      })()
+
+      const videoUploadTask = (async () => {
+        if (!videoBlob || videoBlob.size === 0) return null
         const isMp4 = videoBlob.type.includes('mp4')
         const videoExt = isMp4 ? 'mp4' : 'webm'
         const videoFilePath = `videos/${sessionId}.${videoExt}`
@@ -220,11 +258,15 @@ export class SyncService {
           const { data: videoUrlData } = supabase.storage
             .from('photobooth-strips')
             .getPublicUrl(videoFilePath)
-          videoPublicUrl = videoUrlData.publicUrl
-        } else {
-          console.warn('Supabase video upload warning:', videoUploadError)
+          return videoUrlData.publicUrl
         }
-      }
+        console.warn('Supabase video upload warning:', videoUploadError)
+        return null
+      })()
+
+      const [uploadedStripUrl, uploadedVideoUrl] = await Promise.all([stripUploadTask, videoUploadTask])
+      compositePublicUrl = uploadedStripUrl
+      videoPublicUrl = uploadedVideoUrl
 
       // 3. Save metadata record to booth_sessions table
       const finalCompositeUrl = compositePublicUrl || compositeDataUrl
@@ -261,10 +303,11 @@ export class SyncService {
         })
       }
 
-      return { compositeUrl: compositePublicUrl, videoUrl: videoPublicUrl }
+      const synced = !dbError && Boolean(compositePublicUrl)
+      return { compositeUrl: compositePublicUrl, videoUrl: videoPublicUrl, synced }
     } catch (e) {
       console.warn('Failed to upload session to Supabase:', e)
-      return { compositeUrl: null, videoUrl: null }
+      return { compositeUrl: null, videoUrl: null, synced: false }
     }
   }
 
@@ -348,7 +391,7 @@ export class SyncService {
     }
   }
 
-  // Save recent session to browser localStorage (stores max 10 entries)
+  // Save recent session to browser localStorage (stores max 10 entries, safely avoiding QuotaExceededError)
   static saveRecentSession(item: {
     sessionId: string
     compositeUrl: string
@@ -361,16 +404,39 @@ export class SyncService {
       const token = this.encodeVideoToken(item.sessionId)
       const existing: RecentSessionItem[] = this.getRecentSessions()
       const filtered = existing.filter(s => s.token !== token)
+      // Never persist ephemeral blob: URLs across page reloads
+      const safeVideoUrl = item.videoUrl?.startsWith('blob:') ? undefined : item.videoUrl
       const newItem: RecentSessionItem = {
         token,
         compositeUrl: item.compositeUrl,
-        videoUrl: item.videoUrl,
+        videoUrl: safeVideoUrl,
         frameName: item.frameName,
         passcode: item.passcode,
         timestamp: Date.now(),
       }
-      const updated = [newItem, ...filtered].slice(0, 10)
-      window.localStorage.setItem(this.RECENT_STORAGE_KEY, JSON.stringify(updated))
+
+      let updated = [newItem, ...filtered].slice(0, 10)
+      try {
+        window.localStorage.setItem(this.RECENT_STORAGE_KEY, JSON.stringify(updated))
+      } catch {
+        // QuotaExceededError: drop older entries, then strip oversized data URL if still too large
+        while (updated.length > 1) {
+          updated = updated.slice(0, updated.length - 1)
+          try {
+            window.localStorage.setItem(this.RECENT_STORAGE_KEY, JSON.stringify(updated))
+            return
+          } catch {
+            // keep trimming
+          }
+        }
+        const compactItem: RecentSessionItem = {
+          ...newItem,
+          compositeUrl: newItem.compositeUrl.startsWith('data:') && newItem.compositeUrl.length > 150_000
+            ? ''
+            : newItem.compositeUrl,
+        }
+        window.localStorage.setItem(this.RECENT_STORAGE_KEY, JSON.stringify([compactItem]))
+      }
     } catch (err) {
       console.warn('Failed to save recent session:', err)
     }
@@ -400,26 +466,44 @@ export class SyncService {
     const cleanCode = code.trim()
     if (!cleanCode) return null
 
-    // 1. Search in-memory session cache first
+    // 1. Search in-memory session cache first (if complete)
+    let partialCacheMatch: {
+      token: string
+      isVideo: boolean
+      compositeUrl: string
+      videoUrl?: string
+      frameName: string
+    } | null = null
+
     for (const [sId, sess] of localSessionCache.entries()) {
       if (sess.passcode === cleanCode) {
-        return {
+        const candidate = {
           token: this.encodeVideoToken(sId),
           isVideo: Boolean(sess.videoUrl),
           compositeUrl: sess.compositeUrl,
           videoUrl: sess.videoUrl,
           frameName: sess.frameName,
         }
+        if (sess.compositeUrl && sess.videoUrl && !sess.videoUrl.startsWith('blob:')) {
+          return candidate
+        }
+        partialCacheMatch = candidate
+        break
       }
     }
 
-    // 2. Search local storage recent history
+    // 2. Search local storage recent history (only short-circuit if both cloud URLs are persisted)
     const recents = this.getRecentSessions()
     const matchRecent = recents.find(r => r.passcode === cleanCode)
-    if (matchRecent) {
+    if (
+      matchRecent &&
+      matchRecent.compositeUrl &&
+      matchRecent.videoUrl &&
+      !matchRecent.videoUrl.startsWith('blob:')
+    ) {
       return {
         token: matchRecent.token,
-        isVideo: Boolean(matchRecent.videoUrl),
+        isVideo: true,
         compositeUrl: matchRecent.compositeUrl,
         videoUrl: matchRecent.videoUrl,
         frameName: matchRecent.frameName,
@@ -445,7 +529,15 @@ export class SyncService {
           videoUrl: data.video_url || undefined,
           frameName: data.frame_name || 'Photobooth Strip',
         }
-        // Save to device recent sessions for subsequent rapid access
+        localSessionCache.set(data.id, {
+          sessionId: data.id,
+          compositeUrl: result.compositeUrl,
+          videoUrl: result.videoUrl,
+          frameName: result.frameName,
+          koreanTitle: '',
+          timestamp: Date.now(),
+          passcode: cleanCode,
+        })
         this.saveRecentSession({
           sessionId: data.id,
           compositeUrl: result.compositeUrl,
@@ -457,6 +549,18 @@ export class SyncService {
       }
     } catch (err) {
       console.warn('Supabase fetchByPasscode error:', err)
+    }
+
+    // 4. Fallback to in-tab cache or recent history if offline/cloud unavailable
+    if (partialCacheMatch) return partialCacheMatch
+    if (matchRecent && (matchRecent.compositeUrl || matchRecent.videoUrl)) {
+      return {
+        token: matchRecent.token,
+        isVideo: Boolean(matchRecent.videoUrl),
+        compositeUrl: matchRecent.compositeUrl,
+        videoUrl: matchRecent.videoUrl,
+        frameName: matchRecent.frameName,
+      }
     }
 
     return null

@@ -130,9 +130,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           passcode,
         })
 
-        setCompositeDataUrl(compositeUrl)
-
-        SyncService.uploadSession(
+        await SyncService.uploadSession(
           sessionId,
           compositeUrl,
           selectedFrame.name,
@@ -143,6 +141,8 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           videoBlob,
           passcode
         ).catch(() => {})
+
+        setCompositeDataUrl(compositeUrl)
       } catch (err) {
         console.error('Failed to composite strip:', err)
       } finally {
