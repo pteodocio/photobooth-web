@@ -119,8 +119,13 @@ export async function renderStrip(job: CompositeJob): Promise<string> {
 
   const footerLabel = job.frame.footerText || job.studioWatermark
   if (footerLabel) {
-    ctx.font = job.frame.footerText ? 'bold 34px "Segoe UI", sans-serif' : '600 24px "Segoe UI", sans-serif'
-    ctx.fillText(footerLabel, canvasWidth / 2, 3240)
+    if (job.frame.footerText) {
+      ctx.font = '700 52px "Playfair Display", Georgia, serif'
+      ctx.fillText(footerLabel, canvasWidth / 2, 3225)
+    } else {
+      ctx.font = '600 24px "Segoe UI", sans-serif'
+      ctx.fillText(footerLabel, canvasWidth / 2, 3240)
+    }
   }
 
   if (job.dateString) {
@@ -1619,7 +1624,7 @@ export function renderFrameToCanvas(
 
   // 5. Footer Watermark & Date
   ctx.save()
-  ctx.font = '600 24px "Outfit", "Segoe UI", sans-serif'
+  ctx.font = frame.footerText ? '700 44px "Playfair Display", Georgia, serif' : '600 24px "Outfit", "Segoe UI", sans-serif'
   ctx.fillStyle = frame.captionColor
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

@@ -214,10 +214,17 @@ export const AnimatedBtsStrip: React.FC<AnimatedBtsStripProps> = ({
             </span>
           )}
           <span
-            style={{ color: frame.captionColor || '#FFF' }}
-            className="text-[8px] font-mono opacity-80 mt-0.5"
+            style={{
+              color: frame.captionColor || '#FFF',
+              fontFamily: frame.footerText ? '"Playfair Display", Georgia, serif' : undefined,
+            }}
+            className={
+              frame.footerText
+                ? 'text-[13px] font-bold tracking-tight mt-0.5 leading-tight'
+                : 'text-[8px] font-mono opacity-80 mt-0.5'
+            }
           >
-            {frame.footerText || 'KOREAN 4-CUT STUDIO'} · {todayStr}
+            {frame.footerText ? frame.footerText : `KOREAN 4-CUT STUDIO · ${todayStr}`}
           </span>
           {passcode && (
             <span className="text-[8px] font-mono font-bold text-[#FF4D6D] mt-0.5">
