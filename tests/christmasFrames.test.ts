@@ -69,11 +69,11 @@ describe('Christmas Frames Suite Tests', () => {
     }
   })
 
-  it('expands total BUNDLED_FRAMES library to 77 frames including Badoc Ward Christmas Party', () => {
-    expect(BUNDLED_FRAMES).toHaveLength(77)
+  it('expands total BUNDLED_FRAMES library to 79 frames including 3 Badoc Ward Christmas Party themes', () => {
+    expect(BUNDLED_FRAMES).toHaveLength(79)
     const christmasCategoryFrames = BUNDLED_FRAMES.filter(f => f.category === 'Christmas')
-    expect(christmasCategoryFrames).toHaveLength(41)
-    const eventFrame = BUNDLED_FRAMES.find(f => f.id === 'badoc_ward_christmas_party')
-    expect(eventFrame?.footerText).toBe('Badoc Ward Christmas Party')
+    expect(christmasCategoryFrames).toHaveLength(43)
+    const eventFrames = BUNDLED_FRAMES.filter(f => f.footerText === 'Badoc Ward Christmas Party')
+    expect(eventFrames).toHaveLength(3)
   })
 })

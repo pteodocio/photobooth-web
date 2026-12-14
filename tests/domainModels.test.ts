@@ -5,8 +5,8 @@ import { AppConstants } from '../src/core/constants'
 import { LayoutType, PrintFormat, PhotoFilter } from '../src/core/types'
 
 describe('Domain Models & Synchronization Tests', () => {
-  it('bundles all 77 photobooth frames (Badoc Ward Christmas Party + 36 original + 40 Christmas)', () => {
-    expect(BUNDLED_FRAMES).toHaveLength(77)
+  it('bundles all 79 photobooth frames (3 Badoc Ward Christmas Party + 36 original + 40 Christmas)', () => {
+    expect(BUNDLED_FRAMES).toHaveLength(79)
   })
 
   it('contains all 16 creative Korean-style photobooth frames', () => {

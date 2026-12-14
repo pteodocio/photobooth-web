@@ -497,9 +497,9 @@ export class VideoRecorderService {
         }
 
         if (frame.footerText) {
-          ctx.font = '700 24px "Playfair Display", Georgia, serif'
+          ctx.font = '700 34px "Playfair Display", Georgia, serif'
           ctx.fillStyle = frame.captionColor || '#FFFFFF'
-          ctx.fillText(frame.footerText, canvas.width / 2, footerY + 26)
+          ctx.fillText(frame.footerText, canvas.width / 2, footerY + 34, canvas.width - 60)
         } else {
           ctx.font = '13px "Segoe UI", sans-serif'
           ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
@@ -509,7 +509,7 @@ export class VideoRecorderService {
         if (passcode) {
           ctx.font = 'bold 12px "Segoe UI", sans-serif'
           ctx.fillStyle = '#FF385C'
-          ctx.fillText(`CODE: ${passcode}`, canvas.width / 2, footerY + 50)
+          ctx.fillText(`CODE: ${passcode}`, canvas.width / 2, footerY + (frame.footerText ? 68 : 50))
         }
 
         // Animated Pulsing Heart at Bottom (matching authentic Korean reference video, vector path)

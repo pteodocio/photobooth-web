@@ -220,7 +220,7 @@ export const AnimatedBtsStrip: React.FC<AnimatedBtsStripProps> = ({
             }}
             className={
               frame.footerText
-                ? 'text-[13px] font-bold tracking-tight mt-0.5 leading-tight'
+                ? 'text-[17px] font-bold tracking-tight mt-0.5 leading-tight w-full px-1'
                 : 'text-[8px] font-mono opacity-80 mt-0.5'
             }
           >

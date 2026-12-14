@@ -120,8 +120,8 @@ export async function renderStrip(job: CompositeJob): Promise<string> {
   const footerLabel = job.frame.footerText || job.studioWatermark
   if (footerLabel) {
     if (job.frame.footerText) {
-      ctx.font = '700 52px "Playfair Display", Georgia, serif'
-      ctx.fillText(footerLabel, canvasWidth / 2, 3225)
+      ctx.font = '700 76px "Playfair Display", Georgia, serif'
+      ctx.fillText(footerLabel, canvasWidth / 2, 3495, 1080)
     } else {
       ctx.font = '600 24px "Segoe UI", sans-serif'
       ctx.fillText(footerLabel, canvasWidth / 2, 3240)
@@ -1624,11 +1624,11 @@ export function renderFrameToCanvas(
 
   // 5. Footer Watermark & Date
   ctx.save()
-  ctx.font = frame.footerText ? '700 44px "Playfair Display", Georgia, serif' : '600 24px "Outfit", "Segoe UI", sans-serif'
+  ctx.font = frame.footerText ? '700 68px "Playfair Display", Georgia, serif' : '600 24px "Outfit", "Segoe UI", sans-serif'
   ctx.fillStyle = frame.captionColor
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(`${frame.footerText || 'KOREAN 4-CUT STUDIO'} · 2026.12.25`, baseWidth / 2, 3500)
+  ctx.fillText(frame.footerText || 'KOREAN 4-CUT STUDIO · 2026.12.25', baseWidth / 2, 3500, 1080)
   ctx.restore()
 
   ctx.restore()
