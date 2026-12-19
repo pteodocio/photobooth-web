@@ -75,6 +75,8 @@ export const PrintFormat = {
 
 export type PhotoFilter = string
 
+export type CameraFacingMode = 'user' | 'environment'
+
 export type CountdownDuration = 3 | 5 | 10
 
 export interface CountdownOption {
@@ -129,6 +131,7 @@ export interface CapturedPhoto {
   dataUrl: string
   timestamp: number
   btsClipUrl?: string
+  isMirrored?: boolean
 }
 
 export interface CompositeJob {

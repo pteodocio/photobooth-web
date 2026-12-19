@@ -179,7 +179,7 @@ export const AnimatedBtsStrip: React.FC<AnimatedBtsStripProps> = ({
                     muted={isMuted}
                     playsInline
                     style={{ filter: activeCssFilter }}
-                    className="w-full h-full object-cover block"
+                    className={`w-full h-full object-cover block ${photo?.isMirrored ? 'transform -scale-x-100' : ''}`}
                   />
                 ) : dataUrl ? (
                   <img

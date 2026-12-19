@@ -12,12 +12,15 @@ export const PreCaptureFilterStep: React.FC = () => {
     setFilter,
     filterIntensity,
     setFilterIntensity,
+    facingMode,
+    isCameraMirrored,
+    toggleFacingMode,
+    setIsCameraMirrored,
     goToFrameSelect,
     resetSession,
   } = useBoothStore()
 
   const [activeCategory, setActiveCategory] = useState<string>('all')
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user')
   const [cameraActive, setCameraActive] = useState<boolean>(false)
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -27,7 +30,10 @@ export const PreCaptureFilterStep: React.FC = () => {
       if (videoRef.current) {
         try {
           await CameraService.startCamera(videoRef.current, facingMode)
-          if (isMounted) setCameraActive(true)
+          if (isMounted) {
+            setIsCameraMirrored(CameraService.isMirrored())
+            setCameraActive(true)
+          }
         } catch {
           if (isMounted) setCameraActive(false)
         }
@@ -39,11 +45,11 @@ export const PreCaptureFilterStep: React.FC = () => {
       isMounted = false
       CameraService.stopCamera()
     }
-  }, [facingMode])
+  }, [facingMode, setIsCameraMirrored])
 
   const toggleCamera = () => {
     sound.playClick()
-    setFacingMode(prev => (prev === 'user' ? 'environment' : 'user'))
+    toggleFacingMode()
   }
 
   const activeCssFilter = getCssFilter(selectedFilter, filterIntensity)
@@ -78,7 +84,7 @@ export const PreCaptureFilterStep: React.FC = () => {
               autoPlay
               muted
               style={{ filter: activeCssFilter }}
-              className="w-full h-full object-cover transform -scale-x-100"
+              className={`w-full h-full object-cover ${isCameraMirrored ? 'transform -scale-x-100' : ''}`}
             />
 
             {!cameraActive && (

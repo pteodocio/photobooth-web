@@ -27,11 +27,15 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     filterIntensity,
     selectedStamp,
     selectedCountdown,
+    facingMode,
+    isCameraMirrored,
     sessionId,
     passcode,
     capturedPhotos,
     recordShot,
     attachBtsClipToPhoto,
+    toggleFacingMode,
+    setIsCameraMirrored,
     setCompositeDataUrl,
     setVideoBlob,
     setVideoUrl,
@@ -42,7 +46,6 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
   const [isPaused, setIsPaused] = useState(false)
   const [isCompositing, setIsCompositing] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user')
 
   const activeCssFilter = getCssFilter(selectedFilter, filterIntensity)
   const currentFilterObj = PHOTO_FILTERS.find(f => f.id === selectedFilter) || PHOTO_FILTERS[0]
@@ -56,17 +59,18 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     setIsFlashing(true)
     setTimeout(() => setIsFlashing(false), AppConstants.flashDurationMs + 40)
 
+    const shotMirrored = CameraService.isMirrored()
     let photoDataUrl = 'data:image/png;base64,mockShot'
     if (videoRef.current) {
       try {
-        photoDataUrl = CameraService.captureFrame(videoRef.current)
+        photoDataUrl = CameraService.captureFrame(videoRef.current, shotMirrored)
       } catch {
         photoDataUrl = 'data:image/png;base64,captured'
       }
     }
 
     const photoIndex = capturedPhotos.length
-    recordShot(photoDataUrl)
+    recordShot(photoDataUrl, undefined, shotMirrored)
 
     // Stop BTS clip recording immediately when the photo is captured so the video duration dynamically matches the countdown timer
     let clipUrl: string | undefined
@@ -87,7 +91,8 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
       try {
         const allPhotos = [...capturedPhotos.map(p => p.dataUrl), photoDataUrl]
         const statePhotos = useBoothStore.getState().capturedPhotos
-        const allClips = statePhotos.map(p => p.btsClipUrl).filter((u): u is string => !!u)
+        const allClips = statePhotos.map(p => p.btsClipUrl)
+        const allClipMirrors = statePhotos.map(p => Boolean(p.isMirrored))
         const today = new Date()
         const dateString = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`
         const videoQrUrl = SyncService.getVideoPageUrl(sessionId)
@@ -96,6 +101,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
         let videoBlob = await VideoRecorderService.createMotionStripVideo({
           rawVideoBlob,
           btsClipBlobs: allClips,
+          btsClipMirrored: allClipMirrors,
           photoDataUrls: allPhotos,
           frame: selectedFrame,
           layout: selectedLayout,
@@ -187,11 +193,15 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
         try {
           const stream = await CameraService.startCamera(videoRef.current, facingMode)
           if (active) {
+            setIsCameraMirrored(CameraService.isMirrored())
             setCameraError(null)
             streamRef.current = stream || null
             if (stream) {
+              const currentIdx = useBoothStore.getState().capturedPhotos.length
               VideoRecorderService.startRecording(stream)
-              VideoRecorderService.startShotRecording(stream, 0)
+              if (currentIdx < selectedLayout.slotCount) {
+                VideoRecorderService.startShotRecording(stream, currentIdx)
+              }
             }
           }
         } catch (err: unknown) {
@@ -206,10 +216,12 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
 
     return () => {
       active = false
+      streamRef.current = null
       VideoRecorderService.stopShotRecording().catch(() => {})
+      VideoRecorderService.stopRecording().catch(() => {})
       CameraService.stopCamera()
     }
-  }, [facingMode])
+  }, [facingMode, selectedLayout.slotCount, setIsCameraMirrored])
 
   // Automated Countdown Timer
   useEffect(() => {
@@ -232,8 +244,10 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
   }, [triggerCapture, isCompositing, isPaused, selectedCountdown])
 
   const toggleCamera = () => {
+    if (isCompositing || isCapturingRef.current) return
     sound.playClick()
-    setFacingMode(prev => (prev === 'user' ? 'environment' : 'user'))
+    setSecondsRemaining(selectedCountdown)
+    toggleFacingMode()
   }
 
   const handleManualShoot = () => {
@@ -306,14 +320,14 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           data-testid="viewfinder-framing-mask"
           className="relative aspect-[4/3] w-full max-w-2xl max-h-[66vh] rounded-2xl overflow-hidden border border-white/15 shadow-lg bg-black"
         >
-          {/* Mirrored Video Stream with Filter Applied */}
+          {/* Live Video Stream with Filter & Front-Camera-Only Selfie Mirror */}
           <video
             ref={videoRef}
             playsInline
             autoPlay
             muted
             style={{ filter: activeCssFilter }}
-            className="w-full h-full object-cover transform -scale-x-100"
+            className={`w-full h-full object-cover ${isCameraMirrored ? 'transform -scale-x-100' : ''}`}
           />
 
           {/* Camera Error Fallback */}

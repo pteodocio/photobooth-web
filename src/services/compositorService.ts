@@ -211,27 +211,17 @@ function drawPhotoSlot(
     ctx.filter = cssFilter
   }
 
-  // Aspect-fill photo into slot (4:3 source into slot)
-  const targetAspect = w / h
+  // Aspect-fill photo into clipped slot using 5-arg drawImage (avoids sub-rect UV flip bugs)
   const srcW = img.width || 800
   const srcH = img.height || 600
-  const srcAspect = srcW / srcH
-
-  let cropW = srcW
-  let cropH = srcH
-  let cropX = 0
-  let cropY = 0
-
-  if (srcAspect > targetAspect) {
-    cropW = srcH * targetAspect
-    cropX = (srcW - cropW) / 2
-  } else {
-    cropH = srcW / targetAspect
-    cropY = (srcH - cropH) / 2
-  }
+  const fillScale = Math.max(w / srcW, h / srcH)
+  const drawW = srcW * fillScale
+  const drawH = srcH * fillScale
+  const drawX = x + (w - drawW) / 2
+  const drawY = y + (h - drawH) / 2
 
   try {
-    ctx.drawImage(img, cropX, cropY, cropW, cropH, x, y, w, h)
+    ctx.drawImage(img, drawX, drawY, drawW, drawH)
   } catch {
     ctx.fillStyle = '#333'
     ctx.fillRect(x, y, w, h)

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   BoothSessionStatus,
+  CameraFacingMode,
   CapturedPhoto,
   CountdownDuration,
   FrameTemplate,
@@ -23,6 +24,8 @@ interface BoothState {
   filterIntensity: number
   selectedStamp: string
   selectedCountdown: CountdownDuration
+  facingMode: CameraFacingMode
+  isCameraMirrored: boolean
   compositeDataUrl: string | null
   videoBlob: Blob | null
   videoUrl: string | null
@@ -42,7 +45,7 @@ interface BoothState {
   startCapture: () => void
   retakePhotos: () => void
   startSession: () => void
-  recordShot: (dataUrl: string, btsClipUrl?: string) => void
+  recordShot: (dataUrl: string, btsClipUrl?: string, isMirrored?: boolean) => void
   attachBtsClipToPhoto: (photoIndex: number, clipUrl: string) => void
   addBtsClip: (clipUrl: string) => void
   setBtsClips: (clips: string[]) => void
@@ -52,6 +55,9 @@ interface BoothState {
   setFilterIntensity: (intensity: number) => void
   setStamp: (stampText: string) => void
   setCountdown: (seconds: CountdownDuration) => void
+  setFacingMode: (mode: CameraFacingMode) => void
+  toggleFacingMode: () => void
+  setIsCameraMirrored: (mirrored: boolean) => void
   setCompositeDataUrl: (url: string | null) => void
   setVideoBlob: (blob: Blob | null) => void
   setVideoUrl: (url: string | null) => void
@@ -79,6 +85,8 @@ export const useBoothStore = create<BoothState>((set, get) => ({
   filterIntensity: 1.0,
   selectedStamp: KOREAN_STAMPS[0].text,
   selectedCountdown: 3,
+  facingMode: 'user',
+  isCameraMirrored: true,
   compositeDataUrl: null,
   videoBlob: null,
   videoUrl: null,
@@ -148,8 +156,8 @@ export const useBoothStore = create<BoothState>((set, get) => ({
       passcode: generatePasscode(),
     }),
 
-  recordShot: (dataUrl, btsClipUrl) => {
-    const { capturedPhotos, selectedLayout, btsClips } = get()
+  recordShot: (dataUrl, btsClipUrl, isMirrored) => {
+    const { capturedPhotos, selectedLayout, btsClips, isCameraMirrored } = get()
     const nextIndex = capturedPhotos.length
     const newPhoto: CapturedPhoto = {
       id: `photo_${nextIndex}_${Date.now()}`,
@@ -157,6 +165,7 @@ export const useBoothStore = create<BoothState>((set, get) => ({
       dataUrl,
       timestamp: Date.now(),
       btsClipUrl,
+      isMirrored: isMirrored ?? isCameraMirrored,
     }
     const updatedPhotos = [...capturedPhotos, newPhoto]
     const updatedClips = btsClipUrl ? [...btsClips, btsClipUrl] : btsClips
@@ -221,6 +230,16 @@ export const useBoothStore = create<BoothState>((set, get) => ({
 
   setCountdown: seconds => set({ selectedCountdown: seconds }),
 
+  setFacingMode: mode => set({ facingMode: mode, isCameraMirrored: mode === 'user' }),
+
+  toggleFacingMode: () =>
+    set(state => {
+      const next = state.facingMode === 'user' ? 'environment' : 'user'
+      return { facingMode: next, isCameraMirrored: next === 'user' }
+    }),
+
+  setIsCameraMirrored: mirrored => set({ isCameraMirrored: mirrored }),
+
   setCompositeDataUrl: url => set({ compositeDataUrl: url, status: 'exportReady' }),
 
   setVideoBlob: blob => set({ videoBlob: blob }),
@@ -241,6 +260,8 @@ export const useBoothStore = create<BoothState>((set, get) => ({
       selectedFilter: 'none',
       filterIntensity: 1.0,
       selectedStamp: KOREAN_STAMPS[0].text,
+      facingMode: 'user',
+      isCameraMirrored: true,
       sessionId: `session_${Date.now()}`,
       passcode: generatePasscode(),
     }),

@@ -13,13 +13,16 @@ export const CameraPrepStep: React.FC = () => {
     filterIntensity,
     selectedFrame,
     selectedCountdown,
+    facingMode,
+    isCameraMirrored,
     setCountdown,
+    toggleFacingMode,
+    setIsCameraMirrored,
     goToFrameSelect,
     startCapture,
     resetSession,
   } = useBoothStore()
 
-  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user')
   const [cameraError, setCameraError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
@@ -34,7 +37,10 @@ export const CameraPrepStep: React.FC = () => {
       if (videoRef.current) {
         try {
           await CameraService.startCamera(videoRef.current, facingMode)
-          if (isMounted) setCameraError(null)
+          if (isMounted) {
+            setIsCameraMirrored(CameraService.isMirrored())
+            setCameraError(null)
+          }
         } catch (err: unknown) {
           if (isMounted) {
             setCameraError(err instanceof Error ? err.message : 'Camera access failed')
@@ -48,11 +54,11 @@ export const CameraPrepStep: React.FC = () => {
       isMounted = false
       CameraService.stopCamera()
     }
-  }, [facingMode])
+  }, [facingMode, setIsCameraMirrored])
 
   const toggleCamera = () => {
     sound.playClick()
-    setFacingMode(prev => (prev === 'user' ? 'environment' : 'user'))
+    toggleFacingMode()
   }
 
   const handleStartShooting = () => {
@@ -83,7 +89,7 @@ export const CameraPrepStep: React.FC = () => {
               autoPlay
               muted
               style={{ filter: activeCssFilter }}
-              className="w-full h-full object-cover transform -scale-x-100"
+              className={`w-full h-full object-cover ${isCameraMirrored ? 'transform -scale-x-100' : ''}`}
             />
 
             {cameraError && (

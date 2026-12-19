@@ -84,10 +84,12 @@ export const ExportView: React.FC = () => {
       try {
         const today = new Date()
         const dateString = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`
-        const allClips = selectedPhotosList.map(p => p.btsClipUrl).filter((u): u is string => !!u)
+        const allClips = selectedPhotosList.map(p => p.btsClipUrl)
+        const allClipMirrors = selectedPhotosList.map(p => Boolean(p.isMirrored))
         const blob = await VideoRecorderService.createMotionStripVideo({
           photoDataUrls: selectedPhotosList.map(p => p.dataUrl),
           btsClipBlobs: allClips,
+          btsClipMirrored: allClipMirrors,
           frame: selectedFrame,
           layout: selectedLayout,
           filter: selectedFilter,

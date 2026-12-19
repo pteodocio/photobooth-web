@@ -6,7 +6,8 @@ export interface CreateMotionStripVideoParams {
   frame: FrameTemplate
   layout: LayoutTypeConfig
   rawVideoBlob?: Blob | null
-  btsClipBlobs?: (Blob | string)[]
+  btsClipBlobs?: (Blob | string | null | undefined)[]
+  btsClipMirrored?: boolean[]
   filter?: string
   filterIntensity?: number
   stampText?: string
@@ -57,12 +58,12 @@ export class VideoRecorderService {
 
       let options: MediaRecorderOptions | undefined
       if (typeof MediaRecorder.isTypeSupported === 'function') {
-        if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
+        if (MediaRecorder.isTypeSupported('video/mp4')) {
+          options = { mimeType: 'video/mp4' }
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
           options = { mimeType: 'video/webm;codecs=vp9' }
         } else if (MediaRecorder.isTypeSupported('video/webm')) {
           options = { mimeType: 'video/webm' }
-        } else if (MediaRecorder.isTypeSupported('video/mp4')) {
-          options = { mimeType: 'video/mp4' }
         }
       }
 
@@ -154,17 +155,23 @@ export class VideoRecorderService {
     }
 
     try {
+      if (this.recorder && this.recorder.state !== 'inactive') {
+        try {
+          this.recorder.stop()
+        } catch {}
+      }
+      this.recorder = null
       this.chunks = []
       this.recordedBlob = null
 
       let options: MediaRecorderOptions | undefined
       if (typeof MediaRecorder.isTypeSupported === 'function') {
-        if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
+        if (MediaRecorder.isTypeSupported('video/mp4')) {
+          options = { mimeType: 'video/mp4' }
+        } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
           options = { mimeType: 'video/webm;codecs=vp9' }
         } else if (MediaRecorder.isTypeSupported('video/webm')) {
           options = { mimeType: 'video/webm' }
-        } else if (MediaRecorder.isTypeSupported('video/mp4')) {
-          options = { mimeType: 'video/mp4' }
         }
       }
 
@@ -251,7 +258,18 @@ export class VideoRecorderService {
    * inside the photobooth strip frame with live motion.
    */
   static async createMotionStripVideo(params: CreateMotionStripVideoParams): Promise<Blob | null> {
-    const { photoDataUrls, btsClipBlobs, frame, layout, filter = 'none', filterIntensity = 1.0, stampText, dateString, passcode } = params
+    const {
+      photoDataUrls,
+      btsClipBlobs,
+      btsClipMirrored,
+      frame,
+      layout,
+      filter = 'none',
+      filterIntensity = 1.0,
+      stampText,
+      dateString,
+      passcode,
+    } = params
 
     if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined') {
       return new Blob(['mock-motion-strip-video'], { type: 'video/webm' })
@@ -304,6 +322,10 @@ export class VideoRecorderService {
               btsClipBlobs.map(
                 clip =>
                   new Promise<HTMLVideoElement | null>(resolve => {
+                    if (!clip) {
+                      resolve(null)
+                      return
+                    }
                     try {
                       const vid = document.createElement('video')
                       vid.crossOrigin = 'anonymous'
@@ -341,6 +363,12 @@ export class VideoRecorderService {
       const gutterY = isSixCut ? 20 : 30
       const gutterX = isSixCut ? 20 : 0
       const cols = isSixCut ? 2 : 1
+
+      // Reusable scratch canvas for front-camera mirrored BTS clips so video elements are always blitted with an identity CTM
+      const mirrorSlotCanvas = document.createElement('canvas')
+      mirrorSlotCanvas.width = slotW
+      mirrorSlotCanvas.height = slotH
+      const mirrorSlotCtx = mirrorSlotCanvas.getContext('2d')
 
       const todayStr = dateString || new Date().toISOString().slice(0, 10).replace(/-/g, '.')
       const cssFilter = getCssFilter(filter, filterIntensity)
@@ -399,23 +427,26 @@ export class VideoRecorderService {
               ctx.filter = cssFilter
             }
 
-            // Aspect fill video into slot
-            const targetAspect = slotW / slotH
-            const srcAspect = clipVid.videoWidth / clipVid.videoHeight
-            let sW = clipVid.videoWidth
-            let sH = clipVid.videoHeight
-            let sX = 0
-            let sY = 0
-            if (srcAspect > targetAspect) {
-              sW = clipVid.videoHeight * targetAspect
-              sX = (clipVid.videoWidth - sW) / 2
-            } else {
-              sH = clipVid.videoWidth / targetAspect
-              sY = (clipVid.videoHeight - sH) / 2
-            }
+            // Aspect-fill video into slot using 5-arg drawImage (preserves display orientation on rotated mobile video tracks)
+            const fillScale = Math.max(slotW / clipVid.videoWidth, slotH / clipVid.videoHeight)
+            const drawW = clipVid.videoWidth * fillScale
+            const drawH = clipVid.videoHeight * fillScale
+            const offsetX = (slotW - drawW) / 2
+            const offsetY = (slotH - drawH) / 2
+            const shouldMirrorClip = Boolean(btsClipMirrored?.[i])
 
             try {
-              ctx.drawImage(clipVid, sX, sY, sW, sH, sx, sy, slotW, slotH)
+              if (shouldMirrorClip && mirrorSlotCtx) {
+                mirrorSlotCtx.clearRect(0, 0, slotW, slotH)
+                mirrorSlotCtx.drawImage(clipVid, offsetX, offsetY, drawW, drawH)
+                ctx.save()
+                ctx.translate(sx * 2 + slotW, 0)
+                ctx.scale(-1, 1)
+                ctx.drawImage(mirrorSlotCanvas, sx, sy, slotW, slotH)
+                ctx.restore()
+              } else {
+                ctx.drawImage(clipVid, sx + offsetX, sy + offsetY, drawW, drawH)
+              }
             } catch {
               ctx.fillStyle = '#222'
               ctx.fillRect(sx, sy, slotW, slotH)
@@ -438,23 +469,15 @@ export class VideoRecorderService {
               ctx.scale(zoom, zoom)
               ctx.translate(-cx, -cy)
 
-              // Aspect fill into slot
-              const targetAspect = slotW / slotH
-              const srcAspect = img.width / img.height
-              let sW = img.width
-              let sH = img.height
-              let sX = 0
-              let sY = 0
-              if (srcAspect > targetAspect) {
-                sW = img.height * targetAspect
-                sX = (img.width - sW) / 2
-              } else {
-                sH = img.width / targetAspect
-                sY = (img.height - sH) / 2
-              }
+              // Aspect-fill photo into clipped slot using 5-arg drawImage
+              const fillScale = Math.max(slotW / img.width, slotH / img.height)
+              const drawW = img.width * fillScale
+              const drawH = img.height * fillScale
+              const drawX = sx + (slotW - drawW) / 2
+              const drawY = sy + (slotH - drawH) / 2
 
               try {
-                ctx.drawImage(img, sX, sY, sW, sH, sx, sy, slotW, slotH)
+                ctx.drawImage(img, drawX, drawY, drawW, drawH)
               } catch {
                 ctx.fillStyle = '#222'
                 ctx.fillRect(sx, sy, slotW, slotH)
