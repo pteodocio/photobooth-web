@@ -1,5 +1,20 @@
 import type { CameraFacingMode } from '../core/types'
 
+export interface CameraZoomCapabilities {
+  min: number
+  max: number
+  step: number
+  current: number
+}
+
+type ZoomTrackCapabilities = MediaTrackCapabilities & {
+  zoom?: { min: number; max: number; step?: number }
+}
+
+type ZoomTrackSettings = MediaTrackSettings & {
+  zoom?: number
+}
+
 export class CameraService {
   private static currentStream: MediaStream | null = null
   private static currentVideoElement: HTMLVideoElement | null = null
@@ -14,6 +29,108 @@ export class CameraService {
 
   static getFacingMode(): CameraFacingMode {
     return this.currentFacingMode
+  }
+
+  /**
+   * Returns hardware zoom capabilities for the active video track, or null if unsupported.
+   */
+  static getZoomCapabilities(): CameraZoomCapabilities | null {
+    const track = this.currentStream ? this.getPrimaryVideoTrack(this.currentStream) : undefined
+    if (!track || typeof track.getCapabilities !== 'function') return null
+
+    const caps = track.getCapabilities() as ZoomTrackCapabilities
+    if (!caps?.zoom || typeof caps.zoom.min !== 'number' || typeof caps.zoom.max !== 'number') {
+      return null
+    }
+    if (caps.zoom.max <= caps.zoom.min) return null
+
+    const settings = (typeof track.getSettings === 'function' ? track.getSettings() : {}) as ZoomTrackSettings
+    const current = typeof settings.zoom === 'number' ? settings.zoom : Math.min(Math.max(1, caps.zoom.min), caps.zoom.max)
+
+    return {
+      min: caps.zoom.min,
+      max: caps.zoom.max,
+      step: typeof caps.zoom.step === 'number' && caps.zoom.step > 0 ? caps.zoom.step : 0.1,
+      current,
+    }
+  }
+
+  /**
+   * Applies hardware zoom clamped to the device's real supported range (never CSS fake zoom).
+   */
+  static async setZoom(level: number): Promise<number | null> {
+    const track = this.currentStream ? this.getPrimaryVideoTrack(this.currentStream) : undefined
+    const caps = this.getZoomCapabilities()
+    if (!track || !caps || typeof track.applyConstraints !== 'function') return null
+
+    const clamped = Math.min(Math.max(level, caps.min), caps.max)
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: clamped } as MediaTrackConstraintSet],
+      })
+      return clamped
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Resets rear camera zoom to its natural 1x default when hardware zoom is controllable.
+   */
+  private static async normalizeRearZoom(stream: MediaStream): Promise<void> {
+    const track = this.getPrimaryVideoTrack(stream)
+    if (!track || typeof track.getCapabilities !== 'function' || typeof track.applyConstraints !== 'function') {
+      return
+    }
+    const caps = track.getCapabilities() as ZoomTrackCapabilities
+    if (!caps?.zoom || typeof caps.zoom.min !== 'number' || typeof caps.zoom.max !== 'number') {
+      return
+    }
+    // Prefer native 1x if supported within the device's hardware range; otherwise its minimum un-zoomed FOV
+    const naturalZoom = caps.zoom.min <= 1 && caps.zoom.max >= 1 ? 1 : caps.zoom.min
+    const settings = (typeof track.getSettings === 'function' ? track.getSettings() : {}) as ZoomTrackSettings
+    if (typeof settings.zoom === 'number' && Math.abs(settings.zoom - naturalZoom) < 0.01) {
+      return
+    }
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: naturalZoom } as MediaTrackConstraintSet],
+      })
+    } catch {
+      // Ignore if device refuses programmatic zoom reset
+    }
+  }
+
+  /**
+   * Selects the primary 1x rear camera device, avoiding ultra-wide (0.5x), telephoto, macro, or depth lenses.
+   */
+  static pickPreferredRearDevice(devices: MediaDeviceInfo[], excludeDeviceId?: string | null): MediaDeviceInfo | null {
+    const videoInputs = devices.filter(d => d.kind === 'videoinput' && d.deviceId)
+    if (videoInputs.length === 0) return null
+
+    const candidates = videoInputs.filter(d => d.deviceId !== excludeDeviceId)
+    const pool = candidates.length > 0 ? candidates : videoInputs
+
+    const isRear = (d: MediaDeviceInfo) => /\b(back|rear|environment|world)\b/i.test(d.label || '')
+    const isSecondaryLens = (d: MediaDeviceInfo) =>
+      /\b(ultra[\s-]?wide|0\.5x|0\.6x|tele(photo)?|macro|depth|mono(chrome)?|tof|ir|infrared|dual|triple)\b/i.test(
+        d.label || ''
+      )
+    const isMainRear = (d: MediaDeviceInfo) =>
+      /\b(main|primary|camera2\s*0|wide\b(?!\s*angle))/i.test(d.label || '') && !isSecondaryLens(d)
+
+    const rearPool = pool.filter(isRear)
+    if (rearPool.length > 0) {
+      const mainRear = rearPool.find(isMainRear)
+      if (mainRear) return mainRear
+      const standardRear = rearPool.find(d => !isSecondaryLens(d))
+      if (standardRear) return standardRear
+      return rearPool[0]
+    }
+
+    // Fallback when labels are hidden before permission: skip front-labeled cameras
+    const nonFront = pool.filter(d => !/\b(front|user|selfie|facetime)\b/i.test(d.label || ''))
+    return nonFront.find(d => !isSecondaryLens(d)) || nonFront[0] || pool[0]
   }
 
   private static getPrimaryVideoTrack(stream: MediaStream): MediaStreamTrack | undefined {
@@ -62,11 +179,37 @@ export class CameraService {
   }
 
   private static async acquireStream(facingMode: CameraFacingMode): Promise<MediaStream> {
-    const resolution = { width: { ideal: 1280 }, height: { ideal: 960 } }
+    // For rear camera: prefer the primary 1x lens with its native default resolution/FOV (avoids HAL sensor cropping & ultra-wide/telephoto traps).
+    // For front camera: keep existing 1280x960 ideal resolution behavior unchanged.
+    const frontResolution = { width: { ideal: 1280 }, height: { ideal: 960 } }
+
+    if (facingMode === 'environment' && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const labeledRear = devices.filter(
+          d => d.kind === 'videoinput' && d.deviceId && /\b(back|rear|environment|world)\b/i.test(d.label || '')
+        )
+        if (labeledRear.length > 1) {
+          const preferred = this.pickPreferredRearDevice(devices, this.lastDeviceId)
+          if (preferred?.deviceId) {
+            return await navigator.mediaDevices.getUserMedia({
+              video: { deviceId: { exact: preferred.deviceId } },
+              audio: false,
+            })
+          }
+        }
+      } catch {
+        // Fall through to standard facingMode constraint
+      }
+    }
 
     try {
+      const videoConstraints: MediaTrackConstraints =
+        facingMode === 'environment'
+          ? { facingMode: { exact: facingMode } }
+          : { facingMode: { exact: facingMode }, ...frontResolution }
       return await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { exact: facingMode }, ...resolution },
+        video: videoConstraints,
         audio: false,
       })
     } catch {
@@ -80,11 +223,16 @@ export class CameraService {
         )
         if (devices.length >= 2) {
           const alternate =
-            (this.lastDeviceId && devices.find(d => d.deviceId !== this.lastDeviceId)) ||
-            devices[facingMode === 'environment' ? 1 : 0]
+            facingMode === 'environment'
+              ? this.pickPreferredRearDevice(devices, this.lastDeviceId)
+              : (this.lastDeviceId && devices.find(d => d.deviceId !== this.lastDeviceId)) || devices[0]
           if (alternate?.deviceId) {
+            const videoConstraints: MediaTrackConstraints =
+              facingMode === 'environment'
+                ? { deviceId: { exact: alternate.deviceId } }
+                : { deviceId: { exact: alternate.deviceId }, ...frontResolution }
             return await navigator.mediaDevices.getUserMedia({
-              video: { deviceId: { exact: alternate.deviceId }, ...resolution },
+              video: videoConstraints,
               audio: false,
             })
           }
@@ -95,8 +243,12 @@ export class CameraService {
     }
 
     try {
+      const videoConstraints: MediaTrackConstraints =
+        facingMode === 'environment'
+          ? { facingMode: { ideal: facingMode } }
+          : { facingMode: { ideal: facingMode }, ...frontResolution }
       return await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode }, ...resolution },
+        video: videoConstraints,
         audio: false,
       })
     } catch {
@@ -159,6 +311,11 @@ export class CameraService {
         : facingMode
     this.currentMirrored = this.detectShouldMirror(stream, facingMode)
 
+    // Ensure rear camera starts at natural un-zoomed 1x FOV when hardware zoom is supported
+    if (this.currentFacingMode === 'environment') {
+      await this.normalizeRearZoom(stream)
+    }
+
     videoElement.srcObject = stream
     await videoElement.play()
 
@@ -196,10 +353,10 @@ export class CameraService {
 
     if (actualAspect > targetAspect) {
       cropW = Math.round(videoH * targetAspect)
-      cropX = (videoW - cropW) / 2
+      cropX = Math.round((videoW - cropW) / 2)
     } else {
       cropH = Math.round(videoW / targetAspect)
-      cropY = (videoH - cropH) / 2
+      cropY = Math.round((videoH - cropH) / 2)
     }
 
     const rawCanvas = document.createElement('canvas')

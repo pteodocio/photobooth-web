@@ -278,4 +278,60 @@ describe('Front & Back Camera Orientation, Switching, Capture, and BTS Tests', (
     })
     expect(exportedBlob).toBeDefined()
   })
+
+  it('picks the primary 1x rear camera instead of ultra-wide, telephoto, or macro lenses', () => {
+    const devices = [
+      { kind: 'videoinput', deviceId: 'front1', label: 'Front Camera', groupId: 'g1', toJSON: () => ({}) },
+      { kind: 'videoinput', deviceId: 'uw', label: 'Back Ultra Wide Camera', groupId: 'g1', toJSON: () => ({}) },
+      { kind: 'videoinput', deviceId: 'tele', label: 'Back Telephoto Camera', groupId: 'g1', toJSON: () => ({}) },
+      { kind: 'videoinput', deviceId: 'main', label: 'Back Camera', groupId: 'g1', toJSON: () => ({}) },
+    ] as MediaDeviceInfo[]
+
+    const picked = CameraService.pickPreferredRearDevice(devices, 'front1')
+    expect(picked?.deviceId).toBe('main')
+  })
+
+  it('requests native rear camera FOV without forcing 1280x960 and resets hardware zoom to natural 1x', async () => {
+    const applyConstraints = vi.fn().mockResolvedValue(undefined)
+    const rearTrack = {
+      stop: vi.fn(),
+      label: 'Back Camera',
+      getSettings: () => ({ facingMode: 'environment', deviceId: 'rear_main', zoom: 2.2 }),
+      getCapabilities: () => ({ zoom: { min: 0.5, max: 5, step: 0.1 } }),
+      applyConstraints,
+    } as unknown as MediaStreamTrack
+
+    const rearStream = {
+      getTracks: () => [rearTrack],
+      getVideoTracks: () => [rearTrack],
+    } as unknown as MediaStream
+
+    const getUserMediaMock = vi.fn().mockResolvedValue(rearStream)
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: getUserMediaMock },
+      writable: true,
+    })
+
+    const videoEl = document.createElement('video')
+    await CameraService.startCamera(videoEl, 'environment')
+
+    // Rear camera constraint must not force width/height crop
+    const passedConstraints = getUserMediaMock.mock.calls[0][0] as MediaStreamConstraints
+    const videoConstraint = passedConstraints.video as MediaTrackConstraints
+    expect(videoConstraint.facingMode).toEqual({ exact: 'environment' })
+    expect(videoConstraint.width).toBeUndefined()
+    expect(videoConstraint.height).toBeUndefined()
+
+    // Hardware zoom must be reset from 2.2x back to natural 1x
+    expect(applyConstraints).toHaveBeenCalledWith({
+      advanced: [{ zoom: 1 }],
+    })
+
+    // Zoom helper clamps strictly to real hardware capabilities
+    const clamped = await CameraService.setZoom(99)
+    expect(clamped).toBe(5)
+    expect(applyConstraints).toHaveBeenLastCalledWith({
+      advanced: [{ zoom: 5 }],
+    })
+  })
 })
