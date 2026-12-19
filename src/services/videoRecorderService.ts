@@ -14,6 +14,7 @@ export interface CreateMotionStripVideoParams {
   dateString?: string
   passcode?: string
   durationSeconds?: number
+  onProgress?: (percent: number) => void
 }
 
 /**
@@ -269,6 +270,7 @@ export class VideoRecorderService {
       stampText,
       dateString,
       passcode,
+      onProgress,
     } = params
 
     if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined') {
@@ -556,6 +558,9 @@ export class VideoRecorderService {
         ctx.restore()
 
         // Wait ~33ms for 30fps
+        if (onProgress && (frameIdx % 3 === 0 || frameIdx === totalFrames - 1)) {
+          onProgress(Math.round(((frameIdx + 1) / totalFrames) * 100))
+        }
         await new Promise(r => setTimeout(r, 33))
       }
 

@@ -18,12 +18,14 @@ export const CameraPrepStep: React.FC = () => {
     setCountdown,
     toggleFacingMode,
     setIsCameraMirrored,
+    goToFilterSelect,
     goToFrameSelect,
     startCapture,
     resetSession,
   } = useBoothStore()
 
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraRetryTick, setCameraRetryTick] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
 
   const activeCssFilter = getCssFilter(selectedFilter, filterIntensity)
@@ -54,7 +56,7 @@ export const CameraPrepStep: React.FC = () => {
       isMounted = false
       CameraService.stopCamera()
     }
-  }, [facingMode, setIsCameraMirrored])
+  }, [facingMode, cameraRetryTick, setIsCameraMirrored])
 
   const toggleCamera = () => {
     sound.playClick()
@@ -96,7 +98,18 @@ export const CameraPrepStep: React.FC = () => {
               <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#F4F1EC]">
                 <Camera size={32} className="text-[#78716C] mb-2" />
                 <p className="text-sm font-medium text-[#1C1917]">{cameraError}</p>
-                <p className="text-xs text-[#78716C] mt-0.5">Please allow camera permissions.</p>
+                <p className="text-xs text-[#78716C] mt-0.5 mb-3">Allow camera access in your browser bar, then retry.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick()
+                    setCameraError(null)
+                    setCameraRetryTick(t => t + 1)
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#FF4D6D] hover:bg-[#E11D48] text-white text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+                >
+                  Retry Camera
+                </button>
               </div>
             )}
 
@@ -254,18 +267,31 @@ export const CameraPrepStep: React.FC = () => {
       </div>
 
       {/* Bottom Controls Bar */}
-      <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => {
-            sound.playClick()
-            goToFrameSelect()
-          }}
-          className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#78716C] hover:text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
-        >
-          <ArrowLeft size={14} />
-          <span>Change Frame</span>
-        </button>
+      <div className="pt-3 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick()
+              goToFrameSelect()
+            }}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#78716C] hover:text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+          >
+            <ArrowLeft size={14} />
+            <span>Change Frame</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick()
+              goToFilterSelect()
+            }}
+            className="px-3.5 py-2.5 rounded-xl bg-black/[0.02] hover:bg-black/[0.05] text-[#78716C] hover:text-[#1C1917] text-xs font-medium border border-black/[0.04] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+          >
+            Change Filter
+          </button>
+        </div>
 
         <button
           type="button"

@@ -4,7 +4,7 @@ import { useBoothStore } from '../../store/useBoothStore'
 import { CountdownRing } from './CountdownRing'
 import { RollingFilmstrip } from './RollingFilmstrip'
 import { AppConstants } from '../../core/constants'
-import { Camera, X, RefreshCw, Loader2 } from 'lucide-react'
+import { Camera, X, RefreshCw, Loader2, Volume2, VolumeX, RotateCcw } from 'lucide-react'
 import { sound } from '../../services/soundService'
 import { getCssFilter, PHOTO_FILTERS } from '../../core/filters'
 import { renderStrip } from '../../services/compositorService'
@@ -19,6 +19,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const isCapturingRef = useRef(false)
+  const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const {
     selectedFrame,
     selectedLayout,
@@ -33,6 +34,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     passcode,
     capturedPhotos,
     recordShot,
+    retakeLastShot,
     attachBtsClipToPhoto,
     toggleFacingMode,
     setIsCameraMirrored,
@@ -45,7 +47,12 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
   const [isFlashing, setIsFlashing] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
   const [isCompositing, setIsCompositing] = useState(false)
+  const [processingLabel, setProcessingLabel] = useState('Printing Film Strip…')
+  const [processingProgress, setProcessingProgress] = useState<number>(0)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraRetryTick, setCameraRetryTick] = useState(0)
+  const [muted, setMuted] = useState(() => sound.isMuted())
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false)
 
   const activeCssFilter = getCssFilter(selectedFilter, filterIntensity)
   const currentFilterObj = PHOTO_FILTERS.find(f => f.id === selectedFilter) || PHOTO_FILTERS[0]
@@ -88,6 +95,8 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     if (nextCount >= selectedLayout.slotCount) {
       // Completed all shots! Auto-composite strip immediately and transition to exportReady
       setIsCompositing(true)
+      setProcessingLabel('Creating animated BTS strip…')
+      setProcessingProgress(10)
       try {
         const allPhotos = [...capturedPhotos.map(p => p.dataUrl), photoDataUrl]
         const statePhotos = useBoothStore.getState().capturedPhotos
@@ -111,6 +120,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           dateString,
           passcode,
           durationSeconds: selectedCountdown,
+          onProgress: pct => setProcessingProgress(Math.min(75, 10 + Math.round(pct * 0.65))),
         })
         if (!videoBlob) {
           videoBlob = rawVideoBlob
@@ -122,6 +132,8 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           setVideoUrl(localUrl)
         }
 
+        setProcessingLabel('Compositing high-res photo strip…')
+        setProcessingProgress(82)
         const compositeUrl = await renderStrip({
           photoDataUrls: allPhotos,
           frame: selectedFrame,
@@ -136,6 +148,8 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           passcode,
         })
 
+        setProcessingLabel('Saving for QR & 4-digit code…')
+        setProcessingProgress(92)
         await SyncService.uploadSession(
           sessionId,
           compositeUrl,
@@ -148,6 +162,7 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
           passcode
         ).catch(() => {})
 
+        setProcessingProgress(100)
         setCompositeDataUrl(compositeUrl)
       } catch (err) {
         console.error('Failed to composite strip:', err)
@@ -155,16 +170,17 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
         isCapturingRef.current = false
       }
     } else {
-      // Short pause between shots
+      // 1.8s pause between shots gives users time to change pose or retake the shot just taken
       setIsPaused(true)
-      setTimeout(() => {
+      if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current)
+      pauseTimerRef.current = setTimeout(() => {
         setIsPaused(false)
         isCapturingRef.current = false
         setSecondsRemaining(selectedCountdown)
         if (streamRef.current) {
           VideoRecorderService.startShotRecording(streamRef.current, nextCount)
         }
-      }, 1000)
+      }, 1800)
     }
   }, [
     capturedPhotos,
@@ -217,15 +233,16 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     return () => {
       active = false
       streamRef.current = null
+      if (pauseTimerRef.current) clearTimeout(pauseTimerRef.current)
       VideoRecorderService.stopShotRecording().catch(() => {})
       VideoRecorderService.stopRecording().catch(() => {})
       CameraService.stopCamera()
     }
-  }, [facingMode, selectedLayout.slotCount, setIsCameraMirrored])
+  }, [facingMode, cameraRetryTick, selectedLayout.slotCount, setIsCameraMirrored])
 
   // Automated Countdown Timer
   useEffect(() => {
-    if (isCompositing || isPaused) return
+    if (isCompositing || isPaused || confirmExitOpen) return
 
     const timer = setInterval(() => {
       setSecondsRemaining(prev => {
@@ -241,13 +258,60 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
     }, 1000)
 
     return () => clearInterval(timer)
-  }, [triggerCapture, isCompositing, isPaused, selectedCountdown])
+  }, [triggerCapture, isCompositing, isPaused, confirmExitOpen, selectedCountdown])
+
+  // Keyboard shutter shortcut (Space / Enter)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isCompositing || isPaused || confirmExitOpen) return
+      if (e.code === 'Space' || e.key === 'Enter') {
+        const tag = (e.target as HTMLElement | null)?.tagName
+        if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA') return
+        e.preventDefault()
+        sound.playClick()
+        triggerCapture()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [triggerCapture, isCompositing, isPaused, confirmExitOpen])
 
   const toggleCamera = () => {
     if (isCompositing || isCapturingRef.current) return
     sound.playClick()
     setSecondsRemaining(selectedCountdown)
     toggleFacingMode()
+  }
+
+  const handleToggleMute = () => {
+    const next = sound.toggleMute()
+    setMuted(next)
+    if (!next) sound.playClick()
+  }
+
+  const handleRetakeLast = () => {
+    if (pauseTimerRef.current) {
+      clearTimeout(pauseTimerRef.current)
+      pauseTimerRef.current = null
+    }
+    sound.playClick()
+    retakeLastShot()
+    setIsPaused(false)
+    isCapturingRef.current = false
+    setSecondsRemaining(selectedCountdown)
+    if (streamRef.current) {
+      const idx = useBoothStore.getState().capturedPhotos.length
+      VideoRecorderService.startShotRecording(streamRef.current, idx)
+    }
+  }
+
+  const handleExitRequest = () => {
+    sound.playClick()
+    if (capturedPhotos.length > 0 && !isCompositing) {
+      setConfirmExitOpen(true)
+    } else {
+      onExit()
+    }
   }
 
   const handleManualShoot = () => {
@@ -264,12 +328,50 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
         <div className="fixed inset-0 z-50 bg-white camera-flash-effect pointer-events-none" />
       )}
 
-      {/* Printing Loading Overlay */}
+      {/* Printing Loading Overlay with Real Stage Progress */}
       {isCompositing && (
         <div className="fixed inset-0 z-50 bg-[#18181B]/90 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
           <Loader2 size={36} className="text-[#FF4D6D] animate-spin mb-3" />
-          <h3 className="text-lg font-semibold text-white mb-0.5">Printing Film Strip…</h3>
-          <p className="text-xs text-white/50">{currentFilterObj.displayName} · {selectedFrame.name}</p>
+          <h3 className="text-lg font-semibold text-white mb-0.5">{processingLabel}</h3>
+          <p className="text-xs text-white/50 mb-4">{currentFilterObj.displayName} · {selectedFrame.name}</p>
+          <div className="w-56 h-1.5 rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full bg-[#FF4D6D] transition-[width] duration-200 rounded-full"
+              style={{ width: `${processingProgress}%` }}
+            />
+          </div>
+          <span className="mt-2 text-[11px] font-mono text-white/60">{processingProgress}%</span>
+        </div>
+      )}
+
+      {/* Confirm Exit Overlay when photos already captured */}
+      {confirmExitOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-[#1C1917] border border-white/10 p-5 text-center text-white shadow-lg">
+            <h3 className="text-sm font-semibold mb-1">Leave photo session?</h3>
+            <p className="text-xs text-white/60 mb-4">
+              You have {capturedPhotos.length} captured {capturedPhotos.length === 1 ? 'photo' : 'photos'} that will be cleared.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExitOpen(false)}
+                className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium cursor-pointer"
+              >
+                Keep Shooting
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmExitOpen(false)
+                  onExit()
+                }}
+                className="flex-1 py-2 rounded-xl bg-[#FF4D6D] hover:bg-[#E11D48] text-xs font-semibold cursor-pointer"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -294,19 +396,27 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            onClick={handleToggleMute}
+            title={muted ? 'Unmute Sound' : 'Mute Sound'}
+            aria-label={muted ? 'Unmute Sound' : 'Mute Sound'}
+            className="p-2 rounded-full bg-black/40 hover:bg-black/60 text-white/80 hover:text-white border border-white/10 backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+          >
+            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          </button>
+          <button
+            type="button"
             onClick={toggleCamera}
             title="Switch Camera"
+            aria-label="Switch Camera"
             className="p-2 rounded-full bg-black/40 hover:bg-black/60 text-white/80 hover:text-white border border-white/10 backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
           >
             <RefreshCw size={14} />
           </button>
           <button
             type="button"
-            onClick={() => {
-              sound.playClick()
-              onExit()
-            }}
+            onClick={handleExitRequest}
             title="Exit Booth"
+            aria-label="Exit Booth"
             className="p-2 rounded-full bg-black/40 hover:bg-black/60 text-white/80 hover:text-white border border-white/10 backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
           >
             <X size={14} />
@@ -335,17 +445,36 @@ export const WebcamViewfinder: React.FC<WebcamViewfinderProps> = ({ onExit }) =>
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-black/90">
               <Camera size={32} className="text-white/40 mb-2" />
               <p className="text-sm font-medium text-white/90">{cameraError}</p>
-              <p className="text-xs text-white/50 mt-0.5">Please allow camera permissions.</p>
+              <p className="text-xs text-white/50 mt-0.5 mb-3">Allow camera access in your browser bar, then retry.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick()
+                  setCameraError(null)
+                  setCameraRetryTick(t => t + 1)
+                }}
+                className="px-4 py-2 rounded-xl bg-[#FF4D6D] hover:bg-[#E11D48] text-white text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+              >
+                Retry Camera
+              </button>
             </div>
           )}
 
-          {/* Pause Notification Between Shots */}
+          {/* Pause Notification Between Shots with Retake Last Shot */}
           {isPaused && (
-            <div className="absolute inset-0 z-30 bg-black/40 backdrop-blur-xs flex flex-col items-center justify-center text-center animate-in fade-in">
+            <div className="absolute inset-0 z-30 bg-black/45 backdrop-blur-xs flex flex-col items-center justify-center text-center animate-in fade-in gap-2">
               <div className="px-4 py-2 rounded-full bg-white text-[#1C1917] font-semibold text-xs shadow-lg">
                 Photo {capturedPhotos.length} of {selectedLayout.slotCount} Captured!
               </div>
-              <p className="text-xs text-white/70 mt-1.5 font-medium">Get ready for next shot…</p>
+              <p className="text-xs text-white/80 font-medium">Switch your pose…</p>
+              <button
+                type="button"
+                onClick={handleRetakeLast}
+                className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/70 hover:bg-black text-white text-[11px] font-medium border border-white/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+              >
+                <RotateCcw size={12} />
+                <span>Retake Shot {capturedPhotos.length}</span>
+              </button>
             </div>
           )}
 

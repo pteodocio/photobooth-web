@@ -35,7 +35,7 @@ describe('Pre-Capture Workflow Step Tests', () => {
     render(<PreCaptureFilterStep />)
 
     expect(screen.getByText('Choose Photo Filter')).toBeInTheDocument()
-    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
+    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument()
     expect(screen.getByText('Filter Intensity')).toBeInTheDocument()
 
     // Verify filter swatches render
@@ -59,8 +59,8 @@ describe('Pre-Capture Workflow Step Tests', () => {
     render(<PreCaptureFrameStep />)
 
     expect(screen.getByText('Choose Frame Design')).toBeInTheDocument()
-    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument()
-    expect(screen.getByText('🎄 Christmas (40)')).toBeInTheDocument()
+    expect(screen.getByText('Step 2 of 5')).toBeInTheDocument()
+    expect(screen.getByText('Christmas (43)')).toBeInTheDocument()
 
     // Verify Christmas frames render
     expect(screen.getByText('Classic Christmas')).toBeInTheDocument()
@@ -84,7 +84,7 @@ describe('Pre-Capture Workflow Step Tests', () => {
     render(<CameraPrepStep />)
 
     expect(screen.getByText('Camera Preparation')).toBeInTheDocument()
-    expect(screen.getByText('Step 3 of 4')).toBeInTheDocument()
+    expect(screen.getByText('Step 3 of 5')).toBeInTheDocument()
     expect(screen.getByText(/4 automatic shots/i)).toBeInTheDocument()
 
     // Click Start Photobooth button

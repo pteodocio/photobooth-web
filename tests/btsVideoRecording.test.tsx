@@ -119,7 +119,7 @@ describe('Behind-the-Scenes (BTS) Recording Feature Tests', () => {
     expect(screen.getByTitle('Pause All')).toBeInTheDocument()
   })
 
-  it('provides Output A (Photo Strip) and Output B (Animated BTS Strip) in ExportView', () => {
+  it('provides Photo Strip and Animated BTS Strip views in ExportView', () => {
     const store = useBoothStore.getState()
     for (let i = 0; i < 4; i++) {
       store.recordShot(`data:image/png;base64,photo_${i}`, `blob:http://localhost/bts_${i}`)
@@ -129,17 +129,15 @@ describe('Behind-the-Scenes (BTS) Recording Feature Tests', () => {
 
     render(<ExportView />)
 
-    // Output A default view
-    expect(screen.getByText(/OUTPUT A/i)).toBeInTheDocument()
-    expect(screen.getByText(/TRADITIONAL PHOTO STRIP/i)).toBeInTheDocument()
+    // Still photo strip default view
+    expect(screen.getByText('Print Ready')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Download Strip/i })).toBeInTheDocument()
 
-    // Switch to Output B (Live Motion Reel / Animated BTS Strip)
+    // Switch to Live Motion Reel / Animated BTS Strip
     const reelTab = screen.getByText(/Live Motion Reel/i)
     fireEvent.click(reelTab)
 
-    expect(screen.getByText(/OUTPUT B/i)).toBeInTheDocument()
-    expect(screen.getByText(/ANIMATED BTS PHOTO STRIP/i)).toBeInTheDocument()
+    expect(screen.getByText('Animated BTS Strip')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Download Video/i })).toBeInTheDocument()
   })
 

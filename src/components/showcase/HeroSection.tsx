@@ -1,6 +1,9 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Camera, QrCode, Smartphone } from 'lucide-react'
 import { sound } from '../../services/soundService'
+import { BUNDLED_FRAMES } from '../../core/frames'
+import { LayoutType } from '../../core/types'
+import { renderFrameToCanvas, getSamplePhotos } from '../../services/compositorService'
 
 interface HeroSectionProps {
   onStartBooth: () => void
@@ -11,6 +14,24 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onStartBooth,
   onOpenRetrieve,
 }) => {
+  const stripOneRef = useRef<HTMLCanvasElement>(null)
+  const stripTwoRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const samplePhotos = getSamplePhotos()
+    const frameOne =
+      BUNDLED_FRAMES.find(f => f.id === 'badoc_ward_christmas_wonderland') || BUNDLED_FRAMES[1] || BUNDLED_FRAMES[0]
+    const frameTwo =
+      BUNDLED_FRAMES.find(f => f.id === 'badoc_ward_christmas_party') || BUNDLED_FRAMES[0]
+
+    if (stripOneRef.current && frameOne) {
+      renderFrameToCanvas(stripOneRef.current, frameOne, LayoutType.fourCut, samplePhotos)
+    }
+    if (stripTwoRef.current && frameTwo) {
+      renderFrameToCanvas(stripTwoRef.current, frameTwo, LayoutType.fourCut, samplePhotos)
+    }
+  }, [])
+
   return (
     <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-16 pb-16 flex flex-col md:flex-row items-center justify-between gap-12 select-none">
       {/* Left Column: Clean Brand Copy */}
@@ -64,38 +85,26 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
       </div>
 
-      {/* Right Column: Clean Sample Strips with Soft Shadows */}
+      {/* Right Column: Real Rendered Event Photo Strips */}
       <div className="relative flex items-center justify-center p-4">
-        {/* Sample Strip 1: Navy Strip */}
-        <div className="w-32 rounded-xl bg-[#0F223D] p-2 photo-card-shadow rotate-[-4deg] border border-white/20">
-          <div className="text-[8px] font-semibold text-center text-[#7FB5FF] tracking-wider mb-1.5 uppercase font-mono">
-            HARU BLUE
-          </div>
-          <div className="space-y-1">
-            <div className="aspect-[4/3] rounded-xs bg-[#1C365B]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#1C365B]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#1C365B]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#1C365B]" />
-          </div>
-          <div className="mt-1.5 text-center text-[7px] text-[#7FB5FF]/80 font-mono">
-            4-CUT STRIP
-          </div>
+        <div className="w-36 sm:w-40 aspect-[1/3] rounded-2xl overflow-hidden photo-card-shadow rotate-[-5deg] border border-black/[0.08] bg-[#0F382A]">
+          <canvas
+            ref={stripOneRef}
+            width={240}
+            height={720}
+            aria-label="Emerald Pine Christmas strip preview"
+            className="w-full h-full object-contain block"
+          />
         </div>
 
-        {/* Sample Strip 2: Cream Classic Strip */}
-        <div className="w-32 rounded-xl bg-[#F6F4EE] p-2 photo-card-shadow rotate-[4deg] -ml-6 border border-[#E4DEC8] z-10">
-          <div className="text-[8px] font-semibold text-center text-[#333333] tracking-wider mb-1.5 uppercase font-mono">
-            CLASSIC CREAM
-          </div>
-          <div className="space-y-1">
-            <div className="aspect-[4/3] rounded-xs bg-[#333338]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#333338]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#333338]" />
-            <div className="aspect-[4/3] rounded-xs bg-[#333338]" />
-          </div>
-          <div className="mt-1.5 text-center text-[7px] text-[#555555] font-mono">
-            4-CUT STRIP
-          </div>
+        <div className="w-36 sm:w-40 aspect-[1/3] rounded-2xl overflow-hidden photo-card-shadow rotate-[4deg] -ml-8 border border-black/[0.08] bg-[#8B0000] z-10">
+          <canvas
+            ref={stripTwoRef}
+            width={240}
+            height={720}
+            aria-label="Badoc Ward Christmas Party strip preview"
+            className="w-full h-full object-contain block"
+          />
         </div>
       </div>
     </section>

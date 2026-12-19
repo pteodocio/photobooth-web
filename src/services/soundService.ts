@@ -1,9 +1,34 @@
 // Web Audio API tactile studio sound synthesizer (zero external dependencies)
 class SoundService {
   private ctx: AudioContext | null = null
+  private muted: boolean = (() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage?.getItem('photobooth_muted') === '1'
+    } catch {
+      return false
+    }
+  })()
+
+  isMuted(): boolean {
+    return this.muted
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('photobooth_muted', muted ? '1' : '0')
+      }
+    } catch {}
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted)
+    return this.muted
+  }
 
   private getContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null
+    if (this.muted || typeof window === 'undefined') return null
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       if (AudioCtx) {

@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useBoothStore } from '../../store/useBoothStore'
 import { BUNDLED_FRAMES } from '../../core/frames'
 import { FrameThumbnail } from './FrameThumbnail'
-import { ArrowLeft, ArrowRight, Eye } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, Search, X } from 'lucide-react'
 import { sound } from '../../services/soundService'
 import { renderFrameToCanvas, getSamplePhotos } from '../../services/compositorService'
 import { PhotoboothStepHeader } from './PhotoboothStepHeader'
@@ -19,24 +19,39 @@ export const PreCaptureFrameStep: React.FC = () => {
     resetSession,
   } = useBoothStore()
 
-  // Default to Christmas category so the 40 Christmas frames are front and center
+  // Default to Christmas category so event & festive frames are front and center
   const [activeCategory, setActiveCategory] = useState<string>('Christmas')
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const largeCanvasRef = useRef<HTMLCanvasElement>(null)
 
-  const categories = [
-    { id: 'Christmas', label: '🎄 Christmas (40)' },
-    { id: 'All', label: 'All (76)' },
-    { id: 'Classic Studio', label: 'Classic' },
-    { id: 'Creative Editions', label: 'Creative' },
-    { id: 'Cyber & Y2K', label: 'Y2K' },
-    { id: 'Pastel & Cute', label: 'Pastel' },
-    { id: 'Minimal & Editorial', label: 'Editorial' },
-  ]
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const f of BUNDLED_FRAMES) {
+      counts.set(f.category, (counts.get(f.category) || 0) + 1)
+    }
+    const ordered = [
+      { id: 'Christmas', label: `Christmas (${counts.get('Christmas') || 0})` },
+      { id: 'All', label: `All (${BUNDLED_FRAMES.length})` },
+      ...Array.from(counts.entries())
+        .filter(([cat]) => cat !== 'Christmas')
+        .map(([cat, count]) => ({ id: cat, label: `${cat} (${count})` })),
+    ]
+    return ordered
+  }, [])
 
-  const filteredFrames =
-    activeCategory === 'All'
-      ? BUNDLED_FRAMES
-      : BUNDLED_FRAMES.filter(f => f.category === activeCategory)
+  const filteredFrames = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return BUNDLED_FRAMES.filter(f => {
+      const matchesCategory = activeCategory === 'All' || f.category === activeCategory
+      if (!q) return matchesCategory
+      return (
+        (matchesCategory || activeCategory === 'All') &&
+        (f.name.toLowerCase().includes(q) ||
+          f.englishTitle.toLowerCase().includes(q) ||
+          (f.footerText || '').toLowerCase().includes(q))
+      )
+    })
+  }, [activeCategory, searchQuery])
 
   // Render the larger frame preview whenever selectedFrame, layout, or filter changes
   useEffect(() => {
@@ -55,8 +70,7 @@ export const PreCaptureFrameStep: React.FC = () => {
       <PhotoboothStepHeader
         currentStep={2}
         stepTitle="Choose Frame Design"
-        stepSubtitle="Pick from 40 festive Christmas and studio frames"
-        legacyStepText="Step 2 of 4"
+        stepSubtitle={`Pick from ${BUNDLED_FRAMES.length} event, Christmas, and studio frames`}
         onExit={resetSession}
       />
 
@@ -119,19 +133,58 @@ export const PreCaptureFrameStep: React.FC = () => {
             ))}
           </div>
 
+          {/* Search Frames */}
+          <div className="relative">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A8A29E] pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search frames (e.g. Badoc, Santa, Pink)…"
+              aria-label="Search frames"
+              className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-white border border-black/[0.06] text-xs text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none focus:ring-2 focus:ring-[#FF4D6D]/40"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A8A29E] hover:text-[#1C1917] cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
           {/* Scrollable Gallery Grid */}
-          <div className="flex-1 overflow-y-auto max-h-[62vh] p-2.5 rounded-2xl bg-white border border-black/[0.06] shadow-xs scrollbar-thin">
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-              {filteredFrames.map(frame => (
-                <FrameThumbnail
-                  key={frame.id}
-                  frame={frame}
-                  layout={selectedLayout}
-                  isSelected={selectedFrame.id === frame.id}
-                  onClick={() => selectFrame(frame)}
-                />
-              ))}
-            </div>
+          <div className="flex-1 overflow-y-auto max-h-[60vh] p-2.5 rounded-2xl bg-white border border-black/[0.06] shadow-xs scrollbar-thin">
+            {filteredFrames.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                {filteredFrames.map(frame => (
+                  <FrameThumbnail
+                    key={frame.id}
+                    frame={frame}
+                    layout={selectedLayout}
+                    isSelected={selectedFrame.id === frame.id}
+                    onClick={() => selectFrame(frame)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-xs text-[#78716C]">
+                No frames match "{searchQuery}".{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    setActiveCategory('All')
+                  }}
+                  className="text-[#FF4D6D] font-medium underline cursor-pointer"
+                >
+                  Show all frames
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

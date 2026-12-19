@@ -46,6 +46,7 @@ interface BoothState {
   retakePhotos: () => void
   startSession: () => void
   recordShot: (dataUrl: string, btsClipUrl?: string, isMirrored?: boolean) => void
+  retakeLastShot: () => void
   attachBtsClipToPhoto: (photoIndex: number, clipUrl: string) => void
   addBtsClip: (clipUrl: string) => void
   setBtsClips: (clips: string[]) => void
@@ -184,6 +185,21 @@ export const useBoothStore = create<BoothState>((set, get) => ({
     } else {
       set({ capturedPhotos: updatedPhotos, btsClips: updatedClips })
     }
+  },
+
+  retakeLastShot: () => {
+    const { capturedPhotos, btsClips } = get()
+    if (capturedPhotos.length === 0) return
+    const last = capturedPhotos[capturedPhotos.length - 1]
+    if (last?.btsClipUrl?.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(last.btsClipUrl)
+      } catch {}
+    }
+    set({
+      capturedPhotos: capturedPhotos.slice(0, -1),
+      btsClips: btsClips.slice(0, -1),
+    })
   },
 
   attachBtsClipToPhoto: (photoIndex, clipUrl) => {

@@ -21,6 +21,7 @@ export const ExportView: React.FC = () => {
     selectedStamp,
     selectedPrintFormat,
     selectedCountdown,
+    videoBlob,
     videoUrl,
     sessionId,
     passcode,
@@ -34,6 +35,9 @@ export const ExportView: React.FC = () => {
   const [showQrModal, setShowQrModal] = useState(false)
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('')
   const [copied, setCopied] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
+  const [savedStrip, setSavedStrip] = useState(false)
+  const [savedVideo, setSavedVideo] = useState(false)
   const [isExportingVideo, setIsExportingVideo] = useState(false)
 
   const downloadUrl = SyncService.getVideoPageUrl(sessionId)
@@ -73,11 +77,14 @@ export const ExportView: React.FC = () => {
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+    setSavedStrip(true)
+    setTimeout(() => setSavedStrip(false), 2200)
   }
 
   const handleDownloadVideo = async () => {
     sound.playClick()
     let targetUrl = videoUrl
+    let activeBlob = videoBlob
 
     if (!targetUrl) {
       setIsExportingVideo(true)
@@ -100,6 +107,7 @@ export const ExportView: React.FC = () => {
           durationSeconds: selectedCountdown,
         })
         if (blob) {
+          activeBlob = blob
           setVideoBlob(blob)
           targetUrl = URL.createObjectURL(blob)
           setVideoUrl(targetUrl)
@@ -112,12 +120,24 @@ export const ExportView: React.FC = () => {
     }
 
     if (!targetUrl) return
+    const ext = activeBlob?.type?.includes('mp4') ? 'mp4' : 'webm'
     const a = document.createElement('a')
     a.href = targetUrl
-    a.download = `photobooth_bts_strip_${passcode || sessionId}.mp4`
+    a.download = `photobooth_bts_strip_${passcode || sessionId}.${ext}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+    setSavedVideo(true)
+    setTimeout(() => setSavedVideo(false), 2200)
+  }
+
+  const handleCopyCode = () => {
+    sound.playClick()
+    if (navigator?.clipboard?.writeText && passcode) {
+      navigator.clipboard.writeText(passcode)
+      setCopiedCode(true)
+      setTimeout(() => setCopiedCode(false), 2000)
+    }
   }
 
   const handleCopyLink = () => {
@@ -146,13 +166,19 @@ export const ExportView: React.FC = () => {
         onExit={resetSession}
       />
 
-      {/* Sub-bar: Passcode Pill and Output Switcher */}
+      {/* Sub-bar: Copyable Passcode Pill and Output Switcher */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pb-2 border-b border-black/[0.05]">
         <div className="flex items-center gap-2">
           <span className="text-xs text-[#78716C]">Passcode:</span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-black/[0.06] text-[#1C1917] font-mono text-xs font-semibold shadow-xs">
-            CODE: {passcode}
-          </span>
+          <button
+            type="button"
+            onClick={handleCopyCode}
+            title="Copy 4-digit code"
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white hover:bg-black/[0.03] border border-black/[0.06] text-[#1C1917] font-mono text-xs font-semibold shadow-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+          >
+            <span>CODE: {passcode}</span>
+            {copiedCode ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} className="text-[#A8A29E]" />}
+          </button>
         </div>
 
         {/* View Mode Toggle: Still Photo (Output A) vs Live Motion Reel (Output B) */}
@@ -195,11 +221,11 @@ export const ExportView: React.FC = () => {
       <div className="my-4 flex-1 flex flex-col items-center justify-center">
         {activeTab === 'strip' ? (
           <div className="flex flex-col items-center">
-            {/* Output A Badge */}
-            <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/[0.03] border border-black/[0.05] text-[10px] text-[#78716C] font-mono">
-              <span>OUTPUT A</span>
+            {/* Photo Strip Label */}
+            <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/[0.03] border border-black/[0.05] text-[10px] text-[#78716C] font-medium">
+              <span>Photo Strip</span>
               <span>·</span>
-              <span>TRADITIONAL PHOTO STRIP</span>
+              <span>Print Ready</span>
             </div>
 
             {/* Dispenser Slot */}
@@ -221,11 +247,11 @@ export const ExportView: React.FC = () => {
           </div>
         ) : (
           <div className="flex flex-col items-center w-full">
-            {/* Output B Badge */}
-            <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF0F3] border border-[#FF4D6D]/20 text-[10px] text-[#FF4D6D] font-mono font-medium">
-              <span>OUTPUT B</span>
+            {/* BTS Video Label */}
+            <div className="mb-2 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF0F3] border border-[#FF4D6D]/20 text-[10px] text-[#FF4D6D] font-medium">
+              <span>Animated BTS Strip</span>
               <span>·</span>
-              <span>ANIMATED BTS PHOTO STRIP</span>
+              <span>4 Synced Clips</span>
             </div>
 
             {/* Dispenser Slot */}
@@ -249,16 +275,16 @@ export const ExportView: React.FC = () => {
         )}
       </div>
 
-      {/* Action Buttons Toolbar */}
-      <div className="pt-3 border-t border-black/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+      {/* Action Buttons Toolbar — Primary Download full-width on mobile */}
+      <div className="pt-3 border-t border-black/[0.06] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               sound.playClick()
               retakePhotos()
             }}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
           >
             <Camera size={14} className="text-[#FF4D6D]" />
             <span>Retake Photos</span>
@@ -270,44 +296,52 @@ export const ExportView: React.FC = () => {
               sound.playClick()
               resetSession()
             }}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-black/[0.02] hover:bg-black/[0.05] text-[#78716C] hover:text-[#1C1917] text-xs font-medium border border-black/[0.04] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-black/[0.02] hover:bg-black/[0.05] text-[#78716C] hover:text-[#1C1917] text-xs font-medium border border-black/[0.04] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
           >
             <RotateCcw size={13} />
             <span>New Strip</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => {
-              sound.playClick()
-              setShowQrModal(true)
-            }}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
-          >
-            <QrIcon size={14} className="text-[#0EA5E9]" />
-            <span>QR Code</span>
-          </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick()
+                setShowQrModal(true)
+              }}
+              className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+            >
+              <QrIcon size={14} className="text-[#0EA5E9]" />
+              <span>QR Code</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleDownloadVideo}
-            disabled={isExportingVideo}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-black/[0.03] text-[#1C1917] text-xs font-medium border border-black/[0.06] transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
-            title="Download Animated BTS Strip (MP4)"
-          >
-            <Video size={14} className="text-[#FF4D6D]" />
-            <span>{isExportingVideo ? 'Generating…' : 'Download Video'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleDownloadVideo}
+              disabled={isExportingVideo}
+              className={`flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D] ${
+                savedVideo
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white hover:bg-black/[0.03] text-[#1C1917] border-black/[0.06]'
+              }`}
+              title="Download Animated BTS Strip"
+            >
+              {savedVideo ? <Check size={14} /> : <Video size={14} className="text-[#FF4D6D]" />}
+              <span>{isExportingVideo ? 'Generating…' : savedVideo ? 'Saved!' : 'Download Video'}</span>
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={handleDownload}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#FF4D6D] hover:bg-[#E11D48] text-white text-xs font-semibold shadow-xs transition-transform duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D]"
+            className={`flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-white text-xs font-semibold shadow-xs transition-transform duration-150 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4D6D] ${
+              savedStrip ? 'bg-emerald-600' : 'bg-[#FF4D6D] hover:bg-[#E11D48]'
+            }`}
           >
-            <Download size={14} />
-            <span>Download Strip</span>
+            {savedStrip ? <Check size={14} /> : <Download size={14} />}
+            <span>{savedStrip ? 'Strip Saved!' : 'Download Strip'}</span>
           </button>
         </div>
       </div>
